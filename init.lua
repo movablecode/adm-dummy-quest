@@ -27,7 +27,12 @@ local function load_adm(opts)
   end
   -- Probe sibling `adm` / `pyro-adm` plugin directories so ADM's internal
   -- `require("modules.*")` calls resolve inside Pyro's plugin loader.
-  local candidates = {
+  local candidates = {}
+  local adm_dir = os.getenv("ADM_DIR")
+  if adm_dir and adm_dir ~= "" then
+    candidates[#candidates + 1] = adm_dir
+  end
+  for _, c in ipairs({
     SELF_DIR .. "/../adm",
     SELF_DIR .. "/../pyro-adm",
     SELF_DIR .. "/../../local/adm",
@@ -35,7 +40,9 @@ local function load_adm(opts)
     SELF_DIR .. "/../../installed/adm",
     SELF_DIR .. "/../../installed/pyro-adm",
     SELF_DIR .. "/../../builtin/adm",
-  }
+  }) do
+    candidates[#candidates + 1] = c
+  end
   for _, c in ipairs(candidates) do
     local probe = io.open(c .. "/init.lua", "r")
     if probe then
@@ -68,7 +75,7 @@ local function build_actor_defs(room)
   return actors
 end
 
-local M = { VERSION = "0.2.0", SELF_DIR = SELF_DIR }
+local M = { VERSION = "0.3.0", SELF_DIR = SELF_DIR }
 
 --- Create a configured `pyro-adm` game instance loaded with ADQ data and presenter.
 function M.new_game(opts)

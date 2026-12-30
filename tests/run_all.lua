@@ -28,14 +28,14 @@ end
 
 local adq = require("init")
 
-print("=== adm-dummy-quest (adq) v0.2.0 tests (via pyro-adm) ===")
+print("=== adm-dummy-quest (adq) v0.3.0 tests (via pyro-adm 8-dir) ===")
 
-test("manifest declares adm dependency (not standalone)", function()
+test("manifest declares adm >= 0.2.0 dependency and standalone menu entry", function()
   local f = assert(io.open(ROOT .. "/pyro-plugin.moon", "r"))
   local src = f:read("*a")
   f:close()
-  assert(src:find('adm:%s*">=0%.1%.0"'), "pyro-plugin.moon must declare adm >= 0.1.0 dependency")
-  assert(not src:find("standalone:%s*true"), "pyro-plugin.moon must not be standalone: true")
+  assert(src:find('adm:%s*">=0%.2%.0"'), "pyro-plugin.moon must declare adm >= 0.2.0 dependency")
+  assert(src:find("standalone:%s*true"), "pyro-plugin.moon must keep standalone: true for Tools > Plugins menu")
 end)
 
 test("adm integration: A* walk routes around crate via ActionQueue", function()
@@ -68,11 +68,34 @@ test("e2e via ADM 9-slot loop & opts presenter: locked door -> walk -> talk -> l
   local inst = adq.new_game({ presenter = presenter })
   local alex = inst:player()
 
-  -- 4-direction static sprites resolve cleanly through ADM actor FSM
-  local _, m_r = alex:resolve_motion("idle", "R")
-  local _, m_l = alex:resolve_motion("idle", "L")
-  assert(m_r.path and m_r.path:find("alex_r.png"), "alex R sprite")
-  assert(m_l.path and m_l.path:find("alex_l.png"), "alex L sprite")
+  -- 8-direction static sprites resolve through ADM actor FSM (5 canonical + 3 flip)
+  local _, m_fl, fx_fl = alex:resolve_motion("idle", "front_left")
+  local _, m_fr, fx_fr = alex:resolve_motion("idle", "front_right")
+  local _, m_l, fx_l   = alex:resolve_motion("idle", "left")
+  local _, m_r, fx_r   = alex:resolve_motion("idle", "right")
+  local _, m_bl, fx_bl = alex:resolve_motion("idle", "back_left")
+  local _, m_br, fx_br = alex:resolve_motion("idle", "back_right")
+  local _, m_f, fx_f   = alex:resolve_motion("idle", "front")
+  local _, m_b, fx_b   = alex:resolve_motion("idle", "back")
+
+  assert(m_f.path and m_f.path:find("alex_down.png") and not fx_f, "alex front sprite")
+  assert(m_fl.path and m_fl.path:find("alex_down.png") and not fx_fl, "alex front_left fallback sprite")
+  assert(m_fr.path and m_fr.path:find("alex_down.png") and fx_fr, "alex front_right flips front_left")
+  assert(m_l.path and m_l.path:find("alex_l.png") and not fx_l, "alex left sprite")
+  assert(m_r.path and m_r.path:find("alex_l.png") and fx_r, "alex right flips left")
+  assert(m_b.path and m_b.path:find("alex_up.png") and not fx_b, "alex back sprite")
+  assert(m_bl.path and m_bl.path:find("alex_up.png") and not fx_bl, "alex back_left fallback sprite")
+  assert(m_br.path and m_br.path:find("alex_up.png") and fx_br, "alex back_right flips back_left")
+
+  -- Legacy 4-direction aliases map cleanly to 8-dir equivalents
+  local _, m_leg_r, fx_leg_r = alex:resolve_motion("idle", "R")
+  local _, m_leg_l, fx_leg_l = alex:resolve_motion("idle", "L")
+  local _, m_leg_u, fx_leg_u = alex:resolve_motion("idle", "UP")
+  local _, m_leg_d, fx_leg_d = alex:resolve_motion("idle", "DOWN")
+  assert(m_leg_r.path and m_leg_r.path:find("alex_l.png") and fx_leg_r, "legacy R maps to right (flip left)")
+  assert(m_leg_l.path and m_leg_l.path:find("alex_l.png") and not fx_leg_l, "legacy L maps to left")
+  assert(m_leg_u.path and m_leg_u.path:find("alex_up.png") and not fx_leg_u, "legacy UP maps to back")
+  assert(m_leg_d.path and m_leg_d.path:find("alex_down.png") and not fx_leg_d, "legacy DOWN maps to front")
 
   -- 1) Locked door before meeting Guide (via ADM input slot + ActionQueue)
   inst:on_mouse(560, 150, "right", true)
