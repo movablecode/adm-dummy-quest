@@ -1,11 +1,12 @@
 {
   name: "adm-dummy-quest"
-  version: "0.2.0"
+  version: "0.2.1"
   description: "ADQ — minimal dummy quest game powered by pyro-adm (1 room, 2 actors, A* pathfinding, hotspots, talk/look/use)"
   author: "movablecode"
   min_pyro: "0.9.16"
   entry: "init.lua"
   vm: "main"
+  standalone: true
 
   dependencies: {
     adm: ">=0.1.0"
