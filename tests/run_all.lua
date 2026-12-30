@@ -1,4 +1,4 @@
--- tests/run_all.lua — Headless luajit tests for adm-dummy-quest (adq)
+-- tests/run_all.lua — Headless luajit tests verifying ADQ runs through pyro-adm (`adm`)
 
 local function script_dir()
   local info = debug and debug.getinfo and debug.getinfo(1, "S")
@@ -26,62 +26,87 @@ local function assert_eq(a, b, msg)
   if a ~= b then error((msg or "assert_eq") .. ": expected " .. tostring(b) .. ", got " .. tostring(a), 2) end
 end
 
-local pathfind = require("game.pathfind")
 local adq = require("init")
 
-print("=== adm-dummy-quest (adq) v0.1.0 tests ===")
+print("=== adm-dummy-quest (adq) v0.2.0 tests (via pyro-adm) ===")
 
-test("pathfind: A* routes around central obstacle inside walk_area", function()
-  local room = require("game.room_01")
-  local path = pathfind.find_path(120, 256, 520, 256, room, 20)
-  assert(#path >= 2, "path should have multiple waypoints")
-  for _, wp in ipairs(path) do
-    assert(not pathfind.point_in_rect(wp.x, wp.y, room.obstacles[1]), "waypoint must not pass through crate obstacle")
+test("manifest declares adm dependency (not standalone)", function()
+  local f = assert(io.open(ROOT .. "/pyro-plugin.moon", "r"))
+  local src = f:read("*a")
+  f:close()
+  assert(src:find('adm:%s*">=0%.1%.0"'), "pyro-plugin.moon must declare adm >= 0.1.0 dependency")
+  assert(not src:find("standalone:%s*true"), "pyro-plugin.moon must not be standalone: true")
+end)
+
+test("adm integration: A* walk routes around crate via ActionQueue", function()
+  local inst = adq.new_game()
+  assert(inst.loop and inst.room and inst.dialog, "ADQ must return an ADM instance")
+  local alex = inst:player()
+  assert(alex and inst.actors.guide, "both actors spawned by ADM")
+  assert(#inst.room.obstacles == 1, "ADM room preserves crate obstacle")
+
+  -- Queue click through ADM input slot -> ActionQueue -> walk action with A* waypoints
+  inst:on_mouse(520, 256, "left", true)
+  inst:update(0.05, false)
+  local act = alex.queue.active and alex.queue.active[1]
+  assert(act and act.kind == "walk", "expected active walk action on ActionQueue")
+  assert(act.waypoints and #act.waypoints >= 2, "expected A* waypoints")
+  for _, wp in ipairs(act.waypoints) do
+    local ob = inst.room.obstacles[1]
+    local inside = wp.x >= ob.x and wp.x <= ob.x + ob.w and wp.y >= ob.y and wp.y <= ob.y + ob.h
+    assert(not inside, "A* waypoint must not pass through crate obstacle")
   end
 end)
 
-test("e2e: locked door -> A* walk -> talk guide (3 lines) -> look sign -> unlock door", function()
-  local g = adq.new_game()
-  local alex = g:player()
-  assert(alex and g.actors.guide, "both actors spawned")
+test("e2e via ADM 9-slot loop & opts presenter: locked door -> walk -> talk -> look -> unlock", function()
+  local said, cleared = {}, 0
+  local presenter = {
+    contract = "opts",
+    say = function(opts) said[#said + 1] = opts end,
+    clear_say = function() cleared = cleared + 1 end,
+  }
+  local inst = adq.new_game({ presenter = presenter })
+  local alex = inst:player()
 
-  -- 1) Locked door before meeting Guide
-  assert_eq(g:on_click(560, 150, "USE"), "use:door")
-  for _ = 1, 200 do g:update(0.05) end
-  assert(g.dialog.active and g.dialog.current.text:find("Locked"), "door should be locked initially")
-  g:advance_dialog()
-  assert_eq(g.flags.room_cleared, nil)
+  -- 4-direction static sprites resolve cleanly through ADM actor FSM
+  local _, m_r = alex:resolve_motion("idle", "R")
+  local _, m_l = alex:resolve_motion("idle", "L")
+  assert(m_r.path and m_r.path:find("alex_r.png"), "alex R sprite")
+  assert(m_l.path and m_l.path:find("alex_l.png"), "alex L sprite")
 
-  -- 2) Click empty floor across crate -> A* pathfind moves alex
-  local sx = alex.x
-  assert_eq(g:on_click(360, 310, "WALK"), "walk")
-  assert(g.path and #g.path > 0, "A* path created")
-  for _ = 1, 80 do g:update(0.05) end
-  assert(alex.x ~= sx, "alex moved")
+  -- 1) Locked door before meeting Guide (via ADM input slot + ActionQueue)
+  inst:on_mouse(560, 150, "right", true)
+  for _ = 1, 200 do inst:update(0.05, false) end
+  assert(inst.dialog.active and said[#said].text:find("Locked"), "door should be locked initially")
+  inst.dialog:advance()
+  assert_eq(inst.flags.room_cleared, nil)
+  assert(cleared >= 1, "clear_say called")
 
-  -- 3) Talk to Guide (auto-approach -> 3 bubble lines -> met_guide=true)
-  assert_eq(g:on_click(460, 250), "talk:guide")
-  for _ = 1, 80 do g:update(0.05) end
-  assert(g.dialog.active and g.dialog.current.speaker == "alex")
-  g:advance_dialog()
-  assert_eq(g.dialog.current.speaker, "guide")
-  g:advance_dialog()
-  assert_eq(g.dialog.current.speaker, "guide")
-  g:advance_dialog()
-  assert_eq(g.flags.met_guide, true)
-  assert_eq(g.dialog.active, false)
+  -- 2) Talk to Guide (auto-approach -> 3 bubble lines -> met_guide=true)
+  local before = #said
+  inst:on_mouse(460, 250, "left", true)
+  for _ = 1, 100 do inst:update(0.05, false) end
+  assert(inst.dialog.active and said[#said].speaker == "alex" and #said == before + 1)
+  inst.dialog:advance()
+  assert_eq(said[#said].speaker, "guide")
+  inst.dialog:advance()
+  assert_eq(said[#said].speaker, "guide")
+  inst.dialog:advance()
+  assert_eq(inst.flags.met_guide, true)
+  assert_eq(inst.dialog.active, false)
 
-  -- 4) Look at sign (cutscene style)
-  assert_eq(g:on_click(220, 140), "look:sign")
-  assert(g.dialog.active and g.dialog.current.style == "cutscene")
-  g:advance_dialog()
+  -- 3) Look at sign (cutscene style)
+  inst:on_mouse(220, 140, "left", true)
+  inst:update(0.05, false)
+  assert(inst.dialog.active and said[#said].style == "cutscene")
+  inst.dialog:advance()
 
-  -- 5) Unlock door
-  assert_eq(g:on_click(560, 150, "USE"), "use:door")
-  for _ = 1, 100 do g:update(0.05) end
-  assert(g.dialog.active and g.dialog.current.text:find("opened"))
-  g:advance_dialog()
-  assert_eq(g.flags.room_cleared, true)
+  -- 4) Unlock door
+  inst:on_mouse(560, 150, "right", true)
+  for _ = 1, 120 do inst:update(0.05, false) end
+  assert(inst.dialog.active and said[#said].text:find("opened"))
+  inst.dialog:advance()
+  assert_eq(inst.flags.room_cleared, true)
 end)
 
 print(string.format("=== Result: %d passed, %d failed ===", passed, failed))

@@ -5,6 +5,7 @@ local M = {}
 
 function M.new()
   local p = {
+    contract = "opts",
     active_say = nil,
     hover = nil,
   }
