@@ -75,7 +75,7 @@ local function build_actor_defs(room)
   return actors
 end
 
-local M = { VERSION = "0.3.0", SELF_DIR = SELF_DIR }
+local M = { VERSION = "0.3.1", SELF_DIR = SELF_DIR }
 
 --- Create a configured `pyro-adm` game instance loaded with ADQ data and presenter.
 function M.new_game(opts)
@@ -89,6 +89,7 @@ function M.new_game(opts)
     debug_output = opts.debug_output,
     debug_output_title = opts.debug_output_title or "Debug Output: adm-dummy-quest",
     show_debug = (opts.show_debug ~= false),
+    dialog_auto_advance = false,
   })
 
   local presenter = opts.presenter or presenter_mod.new()
